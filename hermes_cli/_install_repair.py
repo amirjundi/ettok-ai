@@ -155,8 +155,18 @@ def _windows_user_path_entries() -> list[str]:
     return [entry for entry in value.split(";") if entry.strip()]
 
 
+def _user_path_provides_ettok(entries) -> bool:
+    """Whether some user PATH entry already holds an ``ettok`` launcher (another install owns it)."""
+    for entry in entries:
+        folder = Path(os.path.expandvars(entry))
+        if any((folder / f"ettok{suffix}").is_file() for suffix in (".exe", ".cmd")):
+            return True
+    return False
+
+
 def ensure_windows_bin_launchers(
     root, *, windows: bool | None = None, user_path_entries: list[str] | None = None,
+    adopt: bool = False,
 ) -> list[str]:
     r"""Re-stage the Windows ``hermes`` launchers when they vanish.
 
@@ -183,7 +193,7 @@ def ensure_windows_bin_launchers(
 
     targets: list[Path] = []
     # Runs at every hermes_cli.main process start, so the healthy path must stay a few stat calls.
-    if _normalize_windows_path(root.parent) == _normalize_windows_path(home):
+    if adopt or _normalize_windows_path(root.parent) == _normalize_windows_path(home):
         canonical = home / "bin"
         if _launchers_missing(canonical):
             targets.append(canonical)
@@ -287,15 +297,6 @@ def migrate_windows_bin_path(
     home = _default_hermes_root()
     if home is None:
         return False
-    if _normalize_windows_path(root.parent) != _normalize_windows_path(home):
-        return False  # not the managed clone — nothing to migrate
-
-    ensure_windows_bin_launchers(root, windows=windows, user_path_entries=[])
-    home_bin = home / "bin"
-    if any(not ((home_bin / f"{name}.exe").is_file() or (home_bin / f"{name}.cmd").is_file())
-           for name in _WINDOWS_BIN_LAUNCHERS):
-        return False  # staging incomplete — leave the PATH alone
-
     if read_user_path is None:
         read_user_path = _read_user_path_raw
     if write_user_path is None:
@@ -304,6 +305,19 @@ def migrate_windows_bin_path(
         entries, kind = read_user_path()
     except (OSError, ImportError):
         return False
+
+    # Ettok monitors install by cloning anywhere, so a checkout outside the managed home is the
+    # install too -- adopted only while no other install already provides `ettok` on the user
+    # PATH, which keeps a developer's second checkout from taking the command over.
+    managed = _normalize_windows_path(root.parent) == _normalize_windows_path(home)
+    if not managed and _user_path_provides_ettok(entries):
+        return False
+
+    ensure_windows_bin_launchers(root, windows=windows, user_path_entries=[], adopt=not managed)
+    home_bin = home / "bin"
+    if any(not ((home_bin / f"{name}.exe").is_file() or (home_bin / f"{name}.cmd").is_file())
+           for name in _WINDOWS_BIN_LAUNCHERS):
+        return False  # staging incomplete — leave the PATH alone
 
     legacy_keys = {
         _normalize_windows_path(root / "bin"),

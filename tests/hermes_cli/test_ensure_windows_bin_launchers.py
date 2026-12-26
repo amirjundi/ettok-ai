@@ -287,7 +287,7 @@ def test_migration_never_strips_path_when_staging_fails(tmp_path, monkeypatch):
     assert state["writes"] == 0
 
 
-def test_migration_skips_source_checkouts(tmp_path, monkeypatch):
+def _source_checkout(tmp_path, monkeypatch):
     home = tmp_path / "hermes-home"
     home.mkdir()
     monkeypatch.setenv("HERMES_HOME", str(home))
@@ -296,12 +296,37 @@ def test_migration_skips_source_checkouts(tmp_path, monkeypatch):
     scripts.mkdir(parents=True)
     for name in _WINDOWS_BIN_LAUNCHERS:
         (scripts / f"{name}.exe").write_bytes(b"MZ")
-    state, read, write = _fake_registry([r"C:\Windows\system32"])
+    return home, root
+
+
+def test_migration_skips_source_checkouts_when_another_install_owns_ettok(tmp_path, monkeypatch):
+    """A developer's second checkout must not take the command over from the real install."""
+    home, root = _source_checkout(tmp_path, monkeypatch)
+    other = tmp_path / "other-install" / "bin"
+    other.mkdir(parents=True)
+    (other / "ettok.exe").write_bytes(b"MZ")
+    state, read, write = _fake_registry([str(other), r"C:\Windows\system32"])
 
     assert not migrate_windows_bin_path(
         root, windows=True, read_user_path=read, write_user_path=write
     )
     assert state["writes"] == 0
+    assert not (home / "bin").exists()
+
+
+def test_migration_adopts_a_clone_when_nothing_provides_ettok(tmp_path, monkeypatch):
+    """Ettok monitors install by cloning anywhere; `ettok update` makes the command work there."""
+    home, root = _source_checkout(tmp_path, monkeypatch)
+    state, read, write = _fake_registry([r"C:\Windows\system32"])
+
+    assert migrate_windows_bin_path(
+        root, windows=True, read_user_path=read, write_user_path=write
+    )
+    for name in _WINDOWS_BIN_LAUNCHERS:
+        assert (home / "bin" / f"{name}.exe").is_file()
+    keys = [_normalize_windows_path(e) for e in state["entries"]]
+    assert keys[0] == _normalize_windows_path(home / "bin")
+    assert _normalize_windows_path(r"C:\Windows\system32") in keys
 
 
 def test_migration_noop_on_posix(managed_install):
