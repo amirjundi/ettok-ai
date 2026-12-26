@@ -683,6 +683,11 @@ def _repair_current_checkout(
                 "✓ Already up to date!" if upstream_checked
                 else "✓ Up to date with your fork (official repo not checked)."),
             had_desktop_app_before_update=had_desktop_app_before_update)
+    # A current checkout skips the post-update self-heals, so a machine missing its `ettok`
+    # launcher would stay broken until the next upstream commit. No-op off Windows.
+    with _best_effort('Windows bin launcher migration failed: %s'):
+        from hermes_cli._install_repair import migrate_windows_bin_path
+        migrate_windows_bin_path(_m().PROJECT_ROOT)
     if runtime_repaired is not None and not _m()._is_windows():
         print()
         print("⚠ Restart required to finish the managed Python runtime repair.")
