@@ -1,5 +1,5 @@
 """Anthropic Messages API adapter: client construction + the Messages call for Ettok's
-OpenAI-style internals. Auth: API keys (``sk-ant-api*``) -> x-api-key; OAuth setup-tokens
+OpenAI-style internals. Auth: Console keys (``sk-ant-api*``, ``-usr-*``, ``-svc*``) -> x-api-key; OAuth setup-tokens
 (``sk-ant-oat*``) and Claude Code credentials -> Bearer + beta header. Endpoint predicates,
 payload conversion and credentials live in ``agent/anthropic_{endpoints,message_convert,
 credentials}.py``; import them from there."""
@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from utils import normalize_proxy_env_vars
 
-from agent.anthropic_credentials import _is_oauth_token
+from agent.anthropic_credentials import ADMIN_KEY_PREFIX, _is_oauth_token
 from agent.anthropic_endpoints import (
     _base_url_needs_context_1m_beta, _is_azure_anthropic_endpoint, _is_kimi_coding_endpoint,
     _is_minimax_anthropic_endpoint, _is_nous_portal_endpoint, _is_opencode_endpoint,
@@ -391,6 +391,10 @@ def build_anthropic_client(api_key, base_url: str = None, timeout: float = None,
         return _build_anthropic_client_with_bearer_hook(
             api_key, base_url, timeout, drop_context_1m_beta=drop_context_1m_beta
         )
+    if isinstance(api_key, str) and api_key.startswith(ADMIN_KEY_PREFIX):
+        raise ValueError(
+            "This is an Anthropic Admin API key (sk-ant-admin...). Admin keys manage the "
+            "organization and cannot call Claude. Use an API key from the Claude Console instead.")
     normalize_proxy_env_vars()
     normalized_base_url, kwargs = _base_client_kwargs(base_url, timeout)
     if "default_query" in kwargs:  # historical: this path also strips a stray trailing slash on Azure

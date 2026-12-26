@@ -54,9 +54,22 @@ def _first_env(*names: str) -> str:
     return next((v for v in (_getenv(n).strip() for n in names) if v), "")
 
 
+# Keys issued by the Claude Console. They go in x-api-key; any other sk-ant-* is an OAuth/setup
+# token. Only sk-ant-api was listed here, so user and service-account keys (usr, svc) were sent as
+# Bearer with the Claude Code identity and billed as Claude Code usage ("credit balance is too low"
+# on an account with API credit). Admin keys are Console keys too, but cannot call Claude at all
+# (build_anthropic_client refuses them with a clear message).
+# The function below is upstream's (#133856) verbatim, so merges stay clean; the pool uses the tuple.
+CONSOLE_KEY_PREFIXES = ("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")
+ADMIN_KEY_PREFIX = "sk-ant-admin"
+
+
 def _is_oauth_token(key: str) -> bool:
-    """True for Anthropic OAuth/setup tokens (sk-ant-*, eyJ JWTs, cc-); False for sk-ant-api* Console keys."""
-    if not key or key.startswith("sk-ant-api"):
+    """True for Anthropic OAuth/setup tokens (sk-ant-oat*, eyJ JWTs, cc-); False for the Console
+    API-key families sk-ant-api*, sk-ant-usr*, sk-ant-svc* and sk-ant-admin* (#133856) — they pay
+    per token and authenticate as x-api-key, so the Claude Code identity must not ride along.
+    Unknown sk-ant-* prefixes still classify as OAuth so OAuth prefixes Anthropic ships later keep working."""
+    if not key or key.startswith(("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")):
         return False
     return key.startswith(("sk-ant-", "eyJ", "cc-"))
 

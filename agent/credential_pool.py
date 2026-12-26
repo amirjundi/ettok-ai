@@ -197,8 +197,13 @@ _MARK_OK: Dict[str, Any] = {**_CLEAR_STATUS, "last_status": STATUS_OK}
 
 def _normalize_pool_auth_type(provider: str, token: Any, auth_type: Any) -> str:
     """Infer pool auth metadata for token formats with one unambiguous meaning."""
-    if provider == "anthropic" and isinstance(token, str) and token.startswith("sk-ant-oat"):
-        return AUTH_TYPE_OAUTH
+    if provider == "anthropic" and isinstance(token, str):
+        from agent.anthropic_credentials import CONSOLE_KEY_PREFIXES
+        if token.startswith("sk-ant-oat"):
+            return AUTH_TYPE_OAUTH
+        # A Console key saved as oauth by an older build is healed here, on every load.
+        if token.startswith(CONSOLE_KEY_PREFIXES):
+            return AUTH_TYPE_API_KEY
     return str(auth_type or AUTH_TYPE_API_KEY)
 
 
